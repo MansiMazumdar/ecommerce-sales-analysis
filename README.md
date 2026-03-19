@@ -1,43 +1,65 @@
-# E-Commerce Sales Data Cleaning and Analysis
+# Olist Brazilian E-Commerce — Data Cleaning & Analysis
 
-A complete data science project that demonstrates end-to-end data cleaning and exploratory analysis on a synthetic e-commerce sales dataset using **Pandas** and **NumPy**.
+A complete data science project using the **real Olist Brazilian E-Commerce dataset** from Kaggle — 100,000+ genuine orders from 2016–2018.
+
+[![CI](https://github.com/MansiMazumdar/olist-ecommerce-analysis/actions/workflows/ci.yml/badge.svg)](https://github.com/MansiMazumdar/olist-ecommerce-analysis/actions)
 
 ---
 
 ## Project Highlights
 
-- **Cleaned and prepared** a raw sales dataset using Pandas and NumPy
-- **Identified and handled** missing values, duplicate records, and inconsistent categories
-- **Standardised** data formats and performed feature transformations for analysis
-- **Conducted exploratory analysis** to identify sales trends across product categories and regions
-- **Generated summary insights** to support business decision-making and reporting
+- **Merged 8 raw CSV tables** into a single analysis-ready master dataset
+- **Translated** 73 Portuguese product category names to English
+- **Handled missing values**, filtered cancelled/invalid orders, and standardised formats
+- **Engineered features** — delivery days, on-time delivery flag, total order value
+- **Identified sales trends** across product categories and Brazilian states
+- **Generated business insights** on revenue, delivery performance, and customer satisfaction
+
+---
+
+## Dataset
+
+**Source:** [Olist Brazilian E-Commerce Public Dataset](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce) (Kaggle)
+
+| File | Rows | Description |
+|------|------|-------------|
+| `olist_orders_dataset.csv` | 99,441 | Order status and timestamps |
+| `olist_order_items_dataset.csv` | 112,650 | Items, prices, freight |
+| `olist_order_payments_dataset.csv` | 103,886 | Payment type and value |
+| `olist_order_reviews_dataset.csv` | 99,224 | Customer review scores |
+| `olist_products_dataset.csv` | 32,951 | Product categories and dimensions |
+| `olist_customers_dataset.csv` | 99,441 | Customer location |
+| `olist_sellers_dataset.csv` | 3,095 | Seller location |
+| `product_category_name_translation.csv` | 71 | Portuguese → English |
 
 ---
 
 ## Project Structure
 
 ```
-ecommerce-sales-analysis/
+olist-ecommerce-analysis/
 ├── data/
-│   ├── raw_sales.csv          # Generated raw (messy) dataset
-│   └── cleaned_sales.csv      # Output of the cleaning pipeline
+│   ├── raw/                        # All 8 original Kaggle CSVs
+│   └── cleaned/
+│       └── olist_master.csv        # Merged & cleaned master dataset
 ├── notebooks/
-│   └── sales_analysis.ipynb   # Interactive walkthrough notebook
+│   └── olist_analysis.ipynb        # Interactive Jupyter walkthrough
 ├── reports/
-│   ├── 01_revenue_by_category.png
-│   ├── 02_monthly_revenue_trend.png
-│   ├── 03_revenue_by_region.png
-│   ├── 04_category_region_heatmap.png
-│   ├── 05_quarterly_by_category.png
+│   ├── 01_top_categories_revenue.png
+│   ├── 02_monthly_trend.png
+│   ├── 03_revenue_by_state.png
+│   ├── 04_payment_types.png
+│   ├── 05_review_scores.png
+│   ├── 06_delivery_time_distribution.png
+│   ├── 07_review_score_by_category.png
 │   └── summary_by_category.csv
 ├── src/
-│   ├── generate_data.py        # Synthetic data generator
-│   ├── data_cleaning.py        # Full cleaning pipeline
-│   ├── analysis.py             # EDA + chart generation
-│   └── run_all.py              # Helper module runner
+│   ├── data_cleaning.py            # Full cleaning & merging pipeline
+│   ├── analysis.py                 # EDA + chart generation
+│   └── run_pipeline.py             # Single entry point
 ├── tests/
-│   └── test_cleaning.py        # Unit tests (unittest)
-├── run_pipeline.py             # ← Single entry point for everything
+│   └── test_cleaning.py            # 6 unit tests (unittest)
+├── .github/workflows/ci.yml        # GitHub Actions CI
 ├── requirements.txt
 └── README.md
 ```
@@ -46,74 +68,40 @@ ecommerce-sales-analysis/
 
 ## Quickstart
 
-### 1. Clone the repository
 ```bash
-git clone https://github.com/YOUR_USERNAME/ecommerce-sales-analysis.git
-cd ecommerce-sales-analysis
-```
+git clone https://github.com/MansiMazumdar/olist-ecommerce-analysis.git
+cd olist-ecommerce-analysis
 
-### 2. Create a virtual environment
-```bash
 python -m venv venv
-source venv/bin/activate        # macOS / Linux
-venv\Scripts\activate           # Windows
-```
-
-### 3. Install dependencies
-```bash
+source venv/bin/activate      # Mac/Linux
 pip install -r requirements.txt
 ```
 
-### 4. Run the full pipeline
+**Download the dataset** from [Kaggle](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce) and place all 8 CSVs into `data/raw/`.
+
+**Run the full pipeline:**
 ```bash
-python run_pipeline.py
+python src/run_pipeline.py
 ```
 
-This single command will:
-1. Generate `data/raw_sales.csv` (1 030 rows with injected noise)
-2. Clean the data → `data/cleaned_sales.csv`
-3. Produce 5 charts + a CSV summary inside `reports/`
-
----
-
-## Running Individual Steps
-
-```bash
-# Generate raw data only
-python src/generate_data.py
-
-# Clean data only (requires raw_sales.csv)
-python src/data_cleaning.py
-
-# Run analysis only (requires cleaned_sales.csv)
-python src/analysis.py
-```
-
----
-
-## Running Tests
-
+**Run tests:**
 ```bash
 python -m unittest discover tests/ -v
 ```
 
-All 8 unit tests cover: duplicate removal, category standardisation, missing-value handling, and feature engineering correctness.
-
 ---
 
-## Key Findings (sample run)
+## Key Findings
 
-| Category       | Total Revenue | Revenue Share |
-|----------------|--------------|---------------|
-| Electronics    | ~$668K       | ~26%          |
-| Clothing       | ~$543K       | ~21%          |
-| Home & Kitchen | ~$504K       | ~19%          |
-| Books          | ~$476K       | ~18%          |
-| Sports         | ~$402K       | ~16%          |
-
-- **Top Region:** North  
-- **Peak Month:** August  
-- **Total Revenue:** ~$2.6M
+| Metric | Value |
+|--------|-------|
+| Total Revenue | R$13,217,152 |
+| Total Delivered Orders | 96,456 |
+| Top Category | Health & Beauty |
+| Top State | São Paulo (SP) |
+| Average Delivery Time | 12.1 days |
+| On-Time Delivery Rate | 91.9% |
+| Average Review Score | 4.16 / 5.0 |
 
 ---
 
@@ -121,12 +109,13 @@ All 8 unit tests cover: duplicate removal, category standardisation, missing-val
 
 | Issue | Treatment |
 |-------|-----------|
-| Duplicate rows (~3%) | `DataFrame.drop_duplicates()` |
-| Inconsistent category labels (`"electronics"`, `"CLOTHING"`, `"Electronicss"`) | Lowercase → mapping dict → title-case |
-| Inconsistent region labels (`"norht"`, `"EAST"`, `"Est"`) | Same approach |
-| Mixed date formats (`YYYY-MM-DD`, `DD/MM/YYYY`, `MM-DD-YYYY`) | `pd.to_datetime(format='mixed')` |
-| Missing numerical values (~6–7% per column) | Filled with column **median** |
-| Missing categorical values (~3–4% per column) | Filled with column **mode** |
+| 8 separate tables | Merged on `order_id`, `product_id`, `customer_id`, `seller_id` |
+| Portuguese category names | Joined with translation table; fallback to title-cased original |
+| Cancelled / invalid orders | Filtered — kept `delivered` status only |
+| Missing review scores | Filled with column median |
+| Missing category names | Filled with `"Unknown"` |
+| Mixed timestamp formats | `pd.to_datetime(errors='coerce')` |
+| Invalid delivery times | Removed rows with negative or >180 day delivery |
 
 ---
 
@@ -134,20 +123,18 @@ All 8 unit tests cover: duplicate removal, category standardisation, missing-val
 
 | Feature | Description |
 |---------|-------------|
-| `profit_after_discount` | `revenue × (1 − discount_pct)` |
-| `month` | Integer month (1–12) |
-| `quarter` | Q1–Q4 |
-| `year` | Year extracted from date |
+| `revenue` | Sum of item prices per order |
+| `total_order_value` | Revenue + freight |
+| `delivery_days` | Days from purchase to delivery |
+| `early_delivery` | 1 if delivered before estimated date |
+| `year`, `month`, `quarter` | Extracted from purchase timestamp |
+| `day_of_week` | Day name of purchase |
 
 ---
 
 ## Tech Stack
 
-- **Python 3.10+**
-- **Pandas** — data loading, cleaning, aggregation
-- **NumPy** — numerical operations, feature transforms
-- **Matplotlib** — chart generation
-- **unittest** — test suite
+**Python 3.10+** · **Pandas** · **NumPy** · **Matplotlib** · **unittest**
 
 ---
 

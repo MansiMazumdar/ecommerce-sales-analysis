@@ -1,133 +1,192 @@
 """
 data_cleaning.py
 ----------------
-Cleans raw e-commerce sales data using Pandas and NumPy.
+Cleans and merges the 8 Olist Brazilian E-Commerce tables into one
+analysis-ready master DataFrame.
 
 Steps
 -----
-1. Load raw CSV
-2. Remove duplicate records
-3. Standardise inconsistent category & region labels
-4. Parse mixed-format dates to a single ISO format
-5. Handle missing values (numerical → median; categorical → mode)
-6. Feature transformations (profit_after_discount, month, quarter)
-7. Save cleaned dataset
+1. Load all raw CSVs
+2. Inspect missing values and duplicates
+3. Merge tables on shared keys
+4. Translate Portuguese category names to English
+5. Filter out non-delivered / cancelled orders
+6. Handle missing values
+7. Parse timestamps → extract date features
+8. Engineer new features (revenue, delivery days, etc.)
+9. Save master cleaned CSV
 """
 
 import numpy as np
 import pandas as pd
 from pathlib import Path
 
-
-# ── paths ──────────────────────────────────────────────────────────────────────
-RAW_PATH     = Path("data/raw_sales.csv")
-CLEANED_PATH = Path("data/cleaned_sales.csv")
-
-
-# ── category & region maps ─────────────────────────────────────────────────────
-CATEGORY_MAP = {
-    "electronics": "Electronics", "electronicss": "Electronics",
-    "clothing": "Clothing", "cloth": "Clothing",
-    "books": "Books",
-    "home & kitchen": "Home & Kitchen",
-    "sports": "Sports",
-}
-
-REGION_MAP = {
-    "north": "North", "norht": "North",
-    "south": "South",
-    "east": "East", "est": "East",
-    "west": "West",
-}
+RAW_DIR     = Path("data/raw")
+CLEANED_DIR = Path("data/cleaned")
+CLEANED_DIR.mkdir(parents=True, exist_ok=True)
+MASTER_PATH = CLEANED_DIR / "olist_master.csv"
 
 
-def load_raw(path: Path) -> pd.DataFrame:
-    df = pd.read_csv(path)
-    print(f"[load]       {len(df):,} rows, {df.shape[1]} columns")
+# ── 1. Load ────────────────────────────────────────────────────────────────────
+def load_raw():
+    print("=" * 60)
+    print("  Olist Data Cleaning Pipeline")
+    print("=" * 60)
+
+    orders    = pd.read_csv(RAW_DIR / "olist_orders_dataset.csv")
+    items     = pd.read_csv(RAW_DIR / "olist_order_items_dataset.csv")
+    payments  = pd.read_csv(RAW_DIR / "olist_order_payments_dataset.csv")
+    reviews   = pd.read_csv(RAW_DIR / "olist_order_reviews_dataset.csv")
+    products  = pd.read_csv(RAW_DIR / "olist_products_dataset.csv")
+    customers = pd.read_csv(RAW_DIR / "olist_customers_dataset.csv")
+    sellers   = pd.read_csv(RAW_DIR / "olist_sellers_dataset.csv")
+    cat_trans = pd.read_csv(RAW_DIR / "product_category_name_translation.csv")
+
+    print(f"[load] orders={len(orders):,}  items={len(items):,}  "
+          f"payments={len(payments):,}  reviews={len(reviews):,}")
+    print(f"[load] products={len(products):,}  customers={len(customers):,}  "
+          f"sellers={len(sellers):,}  categories={len(cat_trans)}")
+
+    return orders, items, payments, reviews, products, customers, sellers, cat_trans
+
+
+# ── 2. Translate categories ────────────────────────────────────────────────────
+def translate_categories(products, cat_trans):
+    # clean BOM from translation file
+    cat_trans.columns = cat_trans.columns.str.replace('\ufeff', '', regex=False).str.strip()
+    products = products.merge(cat_trans, on="product_category_name", how="left")
+    # fill untranslated with cleaned Portuguese name
+    products["category"] = products["product_category_name_english"].fillna(
+        products["product_category_name"].str.replace("_", " ").str.title()
+    ).fillna("Unknown")
+    print(f"[categories] {products['category'].nunique()} unique categories after translation")
+    return products
+
+
+# ── 3. Aggregate payments per order ───────────────────────────────────────────
+def aggregate_payments(payments):
+    pay_agg = payments.groupby("order_id").agg(
+        payment_value      = ("payment_value", "sum"),
+        payment_type       = ("payment_type",  lambda x: x.mode()[0]),
+        payment_installments = ("payment_installments", "max"),
+    ).reset_index()
+    return pay_agg
+
+
+# ── 4. Aggregate reviews per order ────────────────────────────────────────────
+def aggregate_reviews(reviews):
+    rev_agg = reviews.groupby("order_id").agg(
+        review_score = ("review_score", "mean")
+    ).reset_index()
+    rev_agg["review_score"] = rev_agg["review_score"].round(1)
+    return rev_agg
+
+
+# ── 5. Merge all tables ────────────────────────────────────────────────────────
+def merge_tables(orders, items, payments, reviews, products, customers, sellers, cat_trans):
+    products = translate_categories(products, cat_trans)
+    pay_agg  = aggregate_payments(payments)
+    rev_agg  = aggregate_reviews(reviews)
+
+    # items + product info
+    items = items.merge(
+        products[["product_id", "category", "product_weight_g"]],
+        on="product_id", how="left"
+    )
+    # items + seller state
+    items = items.merge(
+        sellers[["seller_id", "seller_state"]],
+        on="seller_id", how="left"
+    )
+    # aggregate items per order
+    items_agg = items.groupby("order_id").agg(
+        revenue        = ("price",            "sum"),
+        freight        = ("freight_value",    "sum"),
+        item_count     = ("order_item_id",    "max"),
+        category       = ("category",         lambda x: x.mode()[0] if x.notna().any() else np.nan),
+        seller_state   = ("seller_state",     lambda x: x.mode()[0] if x.notna().any() else np.nan),
+        avg_weight_g   = ("product_weight_g", "mean"),
+    ).reset_index()
+
+    # merge everything onto orders
+    df = orders.merge(items_agg,  on="order_id",   how="inner")
+    df = df.merge(pay_agg,        on="order_id",   how="left")
+    df = df.merge(rev_agg,        on="order_id",   how="left")
+    df = df.merge(
+        customers[["customer_id", "customer_state", "customer_city"]],
+        on="customer_id", how="left"
+    )
+
+    print(f"[merge] master shape after joining all tables: {df.shape}")
     return df
 
 
-def remove_duplicates(df: pd.DataFrame) -> pd.DataFrame:
+# ── 6. Filter orders ───────────────────────────────────────────────────────────
+def filter_orders(df):
     before = len(df)
-    df = df.drop_duplicates()
-    print(f"[duplicates] removed {before - len(df):,} duplicate rows → {len(df):,} remain")
+    df = df[df["order_status"] == "delivered"].copy()
+    print(f"[filter] kept 'delivered' orders: {before:,} → {len(df):,}")
     return df
 
 
-def standardise_categories(df: pd.DataFrame) -> pd.DataFrame:
-    df["category"] = (
-        df["category"]
-        .str.strip()
-        .str.lower()
-        .map(lambda x: CATEGORY_MAP.get(x, x.title()) if pd.notna(x) else x)
-    )
-    df["region"] = (
-        df["region"]
-        .str.strip()
-        .str.lower()
-        .map(lambda x: REGION_MAP.get(x, x.title()) if pd.notna(x) else x)
-    )
-    print("[categories] category & region labels standardised")
-    return df
-
-
-def parse_dates(df: pd.DataFrame) -> pd.DataFrame:
-    df["date"] = pd.to_datetime(df["date"], format="mixed", dayfirst=False)
-    print(f"[dates]      parsed; range {df['date'].min().date()} → {df['date'].max().date()}")
-    return df
-
-
-def handle_missing(df: pd.DataFrame) -> pd.DataFrame:
+# ── 7. Handle missing values ───────────────────────────────────────────────────
+def handle_missing(df):
     missing_before = df.isnull().sum().sum()
 
-    # numerical: fill with column median
-    num_cols = ["quantity", "unit_price", "revenue"]
-    for col in num_cols:
-        median = df[col].median()
-        df[col] = df[col].fillna(median)
-
-    # categorical: fill with column mode
-    cat_cols = ["category", "region"]
-    for col in cat_cols:
-        mode = df[col].mode()[0]
-        df[col] = df[col].fillna(mode)
+    df["review_score"]   = df["review_score"].fillna(df["review_score"].median())
+    df["avg_weight_g"]   = df["avg_weight_g"].fillna(df["avg_weight_g"].median())
+    df["category"]       = df["category"].fillna("Unknown")
+    df["seller_state"]   = df["seller_state"].fillna("Unknown")
+    df["payment_type"]   = df["payment_type"].fillna("Unknown")
 
     missing_after = df.isnull().sum().sum()
-    print(f"[missing]    {missing_before:,} → {missing_after:,} null values")
+    print(f"[missing] {missing_before:,} → {missing_after:,} null values")
     return df
 
 
-def feature_engineering(df: pd.DataFrame) -> pd.DataFrame:
-    df["profit_after_discount"] = np.round(
-        df["revenue"] * (1 - df["discount_pct"]), 2
-    )
-    df["month"]   = df["date"].dt.month
-    df["quarter"] = df["date"].dt.quarter
-    df["year"]    = df["date"].dt.year
-    print("[features]   added profit_after_discount, month, quarter, year")
+# ── 8. Parse dates & feature engineering ──────────────────────────────────────
+def feature_engineering(df):
+    for col in ["order_purchase_timestamp", "order_delivered_customer_date",
+                "order_estimated_delivery_date"]:
+        df[col] = pd.to_datetime(df[col], errors="coerce")
+
+    df["purchase_date"]    = df["order_purchase_timestamp"].dt.date
+    df["year"]             = df["order_purchase_timestamp"].dt.year
+    df["month"]            = df["order_purchase_timestamp"].dt.month
+    df["quarter"]          = df["order_purchase_timestamp"].dt.quarter
+    df["day_of_week"]      = df["order_purchase_timestamp"].dt.day_name()
+    df["total_order_value"]= np.round(df["revenue"] + df["freight"], 2)
+    df["delivery_days"]    = (
+        df["order_delivered_customer_date"] - df["order_purchase_timestamp"]
+    ).dt.days
+    df["early_delivery"]   = (
+        df["order_delivered_customer_date"] <= df["order_estimated_delivery_date"]
+    ).astype(int)
+
+    # remove rows with invalid dates
+    df = df[df["delivery_days"].between(0, 180)].copy()
+    print(f"[features] added year/month/quarter/delivery_days/early_delivery")
+    print(f"[features] final shape: {df.shape}")
     return df
 
 
-def save_cleaned(df: pd.DataFrame, path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    df.to_csv(path, index=False)
-    print(f"[save]       cleaned data written to {path}  ({len(df):,} rows)")
+# ── 9. Save ────────────────────────────────────────────────────────────────────
+def save(df):
+    df.to_csv(MASTER_PATH, index=False)
+    print(f"[save] master dataset → {MASTER_PATH}  ({len(df):,} rows)")
 
 
-def clean_pipeline() -> pd.DataFrame:
-    print("=" * 55)
-    print("  E-Commerce Data Cleaning Pipeline")
-    print("=" * 55)
-    df = load_raw(RAW_PATH)
-    df = remove_duplicates(df)
-    df = standardise_categories(df)
-    df = parse_dates(df)
+# ── Pipeline ───────────────────────────────────────────────────────────────────
+def clean_pipeline():
+    orders, items, payments, reviews, products, customers, sellers, cat_trans = load_raw()
+    df = merge_tables(orders, items, payments, reviews, products, customers, sellers, cat_trans)
+    df = filter_orders(df)
     df = handle_missing(df)
     df = feature_engineering(df)
-    save_cleaned(df, CLEANED_PATH)
-    print("=" * 55)
+    save(df)
+    print("=" * 60)
     print("  Pipeline complete ✓")
-    print("=" * 55)
+    print("=" * 60)
     return df
 
 

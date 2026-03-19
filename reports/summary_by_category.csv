@@ -1,0 +1,6 @@
+category,total_orders,total_revenue,avg_order_value,avg_discount,net_profit,revenue_share_%
+Electronics,266,668067.4,2511.53,0.15,567888.26,25.8
+Clothing,216,543494.14,2516.18,0.15,462255.62,21.0
+Home & Kitchen,180,504047.76,2800.27,0.15,436026.27,19.4
+Books,164,475885.64,2901.74,0.15,405010.66,18.3
+Sports,174,402134.98,2311.12,0.15,340278.59,15.5
